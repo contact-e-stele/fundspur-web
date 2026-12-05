@@ -1,0 +1,119 @@
+name: LiDAR-Relief bauen
+
+# Rechnet aus dem DGM1 Hessen (1 m, HVBG, dl-de/zero-2.0) ein schwarz-weißes Relief je Kreis
+# und legt es als Paket (MBTiles) in eine öffentliche Release. Die App lädt das Paket einmal
+# herunter und zeigt es offline. Kein eigener Server.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kreis:
+        description: "Kreis / kreisfreie Stadt"
+        type: choice
+        default: Kreisfreie Stadt Wiesbaden
+        options:
+          - Kreisfreie Stadt Wiesbaden
+          - Kreisfreie Stadt Darmstadt
+          - Kreisfreie Stadt Frankfurt am Main
+          - Kreisfreie Stadt Hanau
+          - Kreisfreie Stadt Kassel
+          - Kreisfreie Stadt Offenbach am Main
+          - Hochtaunuskreis
+          - Lahn-Dill-Kreis
+          - Landkreis Bergstraße
+          - Landkreis Darmstadt-Dieburg
+          - Landkreis Fulda
+          - Landkreis Gießen
+          - Landkreis Groß-Gerau
+          - Landkreis Hersfeld-Rotenburg
+          - Landkreis Kassel
+          - Landkreis Limburg-Weilburg
+          - Landkreis Marburg-Biedenkopf
+          - Landkreis Offenbach
+          - Landkreis Waldeck-Frankenberg
+          - Main-Kinzig-Kreis
+          - Main-Taunus-Kreis
+          - Odenwaldkreis
+          - Rheingau-Taunus-Kreis
+          - Schwalm-Eder-Kreis
+          - Vogelsbergkreis
+          - Werra-Meißner-Kreis
+          - Wetteraukreis
+      maxzoom:
+        description: "Feinste Zoomstufe (17 = 1 m, 16 = halbe Dateigröße)"
+        type: choice
+        default: "17"
+        options: ["17", "16"]
+  pull_request:
+    paths:
+      - .github/workflows/relief.yml
+      - tools/relief.py
+
+permissions:
+  contents: write
+
+concurrency:
+  group: relief-${{ inputs.kreis || 'test' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      KREIS: ${{ inputs.kreis || 'Kreisfreie Stadt Wiesbaden' }}
+      MAXZOOM: ${{ inputs.maxzoom || '17' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: GDAL installieren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdal-bin python3-gdal python3-numpy > /dev/null
+          gdalinfo --version
+      - name: Platz schaffen
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - name: Relief rechnen
+        run: python3 tools/relief.py "$KREIS" "$MAXZOOM" out
+      - name: Vorschau hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: relief-vorschau
+          path: |
+            out/*.jpg
+            out/meta.json
+      - name: Vorschau ins Repo legen (Testlauf)
+        if: github.event_name == 'pull_request'
+        run: |
+          for f in out/*.jpg; do
+            n="relief/vorschau/$(basename "$f")"
+            SHA=$(gh api "repos/${{ github.repository }}/contents/$n?ref=${{ github.head_ref }}" --jq .sha 2>/dev/null | grep -Eo '^[0-9a-f]{40}$' || true)
+            base64 -w0 "$f" > /tmp/b64
+            gh api -X PUT "repos/${{ github.repository }}/contents/$n" -f message="Relief-Vorschau $(basename "$f")" -f branch="${{ github.head_ref }}" -F content=@/tmp/b64 ${SHA:+-f sha=$SHA} --jq .content.path
+          done
+      - name: Paket veröffentlichen
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          SLUG=$(python3 -c "import json;print(json.load(open('out/meta.json'))['id'])")
+          TAG="relief-$SLUG"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "LiDAR-Relief $KREIS" --notes "Schwarz-weißes Relief aus DGM1 Hessen (HVBG, dl-de/zero-2.0) für die FUNDSPUR-App."
+          gh release upload "$TAG" "out/$SLUG.mbtiles" --clobber
+          URL="https://github.com/${{ github.repository }}/releases/download/$TAG/$SLUG.mbtiles"
+          python3 - "$URL" <<'PY'
+          import json, sys, datetime, os
+          meta = json.load(open('out/meta.json'))
+          meta['url'] = sys.argv[1]
+          meta['built'] = datetime.date.today().isoformat()
+          meta.pop('zip', None)
+          path = 'relief/index.json'
+          data = json.load(open(path)) if os.path.exists(path) else {'packages': []}
+          data['packages'] = [p for p in data['packages'] if p['id'] != meta['id']] + [meta]
+          data['packages'].sort(key=lambda p: p['name'])
+          json.dump(data, open(path, 'w'), ensure_ascii=False, indent=1)
+          PY
+          git config user.name "fundspur-relief-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add relief/index.json
+          git commit -m "Relief-Paket $KREIS aktualisiert" && git push || echo "Index unverändert"
+          echo "## Relief fertig: $KREIS" >> "$GITHUB_STEP_SUMMARY"
+          echo "$URL" >> "$GITHUB_STEP_SUMMARY"
