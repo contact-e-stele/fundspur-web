@@ -82,6 +82,15 @@ jobs:
           path: |
             out/*.jpg
             out/meta.json
+      - name: Vorschau ins Repo legen (Testlauf)
+        if: github.event_name == 'pull_request'
+        run: |
+          for f in out/*.jpg; do
+            n="relief/vorschau/$(basename "$f")"
+            SHA=$(gh api "repos/${{ github.repository }}/contents/$n?ref=${{ github.head_ref }}" --jq .sha 2>/dev/null || true)
+            base64 -w0 "$f" > /tmp/b64
+            gh api -X PUT "repos/${{ github.repository }}/contents/$n" -f message="Relief-Vorschau $(basename "$f")" -f branch="${{ github.head_ref }}" -F content=@/tmp/b64 ${SHA:+-f sha=$SHA} --jq .content.path
+          done
       - name: Paket veröffentlichen
         if: github.event_name == 'workflow_dispatch'
         run: |
