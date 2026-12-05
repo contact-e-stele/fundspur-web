@@ -1,1 +1,20 @@
-{"packages": []}
+{
+ "packages": [
+  {
+   "id": "wiesbaden",
+   "name": "Wiesbaden",
+   "bounds": [
+    8.10413,
+    49.99089,
+    8.4001,
+    50.15466
+   ],
+   "minzoom": 12,
+   "maxzoom": 17,
+   "bytes": 94048256,
+   "source": "DGM1 Hessen, HVBG, dl-de/zero-2.0",
+   "url": "https://github.com/contact-e-stele/fundspur-web/releases/download/relief-wiesbaden/wiesbaden.mbtiles",
+   "built": "2026-12-05"
+  }
+ ]
+}
