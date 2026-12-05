@@ -7,7 +7,6 @@ MBTiles-Paket für die App rechnen. Läuft in GitHub Actions, kein eigener Serve
 Aufruf: relief.py "<Kreisname wie im Downloadcenter>" <maxzoom> <ausgabeordner>
 """
 import glob
-import html
 import json
 import math
 import os
@@ -40,20 +39,17 @@ def slugify(s):
 
 SLUG = slugify(KREIS)
 
-# 1) Download-Link aus dem Downloadcenter holen (Datumsordner wechselt)
-page_url = BASE + urllib.parse.quote("3D-Daten/Digitales Geländemodell (DGM1)/" + KREIS)
-page = urllib.request.urlopen(urllib.request.Request(page_url, headers={"User-Agent": "Mozilla/5.0"}), timeout=120).read().decode("utf-8", "replace")
-links = [html.unescape(h) for h in re.findall(r'href="([^"]+?\.zip)"', page, re.I)]
-dgm = [l for l in links if "DGM1" in l and "PKT_" not in l] or links
-if not dgm:
-    print("Seite:", len(page), "Zeichen", flush=True)
-    for m in re.finditer(r'(?i)(zip|dgm1|download)', page):
-        print("  ..", re.sub(r"\s+", " ", page[max(0, m.start()-160):m.end()+160]), flush=True)
-        if m.start() > 200000: break
-    sys.exit("Kein DGM1-Download für " + KREIS + " gefunden")
-u = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, dgm[0]))
-zip_url = urllib.parse.urlunsplit((u.scheme, u.netloc, urllib.parse.quote(urllib.parse.unquote(u.path), safe="/()"), "", ""))
-print("DGM1:", zip_url, flush=True)
+# 1) Download-Link über die REST-Schnittstelle des Downloadcenters holen (Datumsordner wechselt)
+REST = "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter?"
+q = urllib.parse.urlencode({"path": "3D-Daten/Digitales Geländemodell (DGM1)/" + KREIS, "navigation": "all"})
+data = json.load(urllib.request.urlopen(urllib.request.Request(REST + q, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"}), timeout=120))
+sr = data.get("searchresult") or {}
+items = [d for d in (sr.get("downloads") or []) + (sr.get("packages") or []) if str(d.get("fileExtension", "")).upper() == "ZIP"]
+if not items:
+    sys.exit("Kein DGM1-Download für " + KREIS + " gefunden: " + json.dumps(sr)[:800])
+uri = items[0]["downloadLink"]["uri"]
+zip_url = "https://gds.hessen.de" + urllib.parse.quote(uri, safe="/()")
+print("DGM1:", items[0].get("name"), items[0].get("fileSize"), zip_url, flush=True)
 zpath = os.path.join(WORK, "dgm1.zip")
 run("curl", "-fL", "--retry", "5", "--retry-delay", "10", "-A", "Mozilla/5.0", "-o", zpath, zip_url)
 
