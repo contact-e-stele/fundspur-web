@@ -46,6 +46,10 @@ page = urllib.request.urlopen(urllib.request.Request(page_url, headers={"User-Ag
 links = [html.unescape(h) for h in re.findall(r'href="([^"]+?\.zip)"', page, re.I)]
 dgm = [l for l in links if "DGM1" in l and "PKT_" not in l] or links
 if not dgm:
+    print("Seite:", len(page), "Zeichen", flush=True)
+    for m in re.finditer(r'(?i)(zip|dgm1|download)', page):
+        print("  ..", re.sub(r"\s+", " ", page[max(0, m.start()-160):m.end()+160]), flush=True)
+        if m.start() > 200000: break
     sys.exit("Kein DGM1-Download für " + KREIS + " gefunden")
 u = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, dgm[0]))
 zip_url = urllib.parse.urlunsplit((u.scheme, u.netloc, urllib.parse.quote(urllib.parse.unquote(u.path), safe="/()"), "", ""))
